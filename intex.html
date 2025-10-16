@@ -1,0 +1,102 @@
+
+import React, { useState } from 'react';
+import { Header } from './components/Header';
+import { ImageUploader } from './components/ImageUploader';
+import { Button } from './components/Button';
+import { ResultDisplay } from './components/ResultDisplay';
+import { generateHuggingImage } from './services/geminiService';
+import { fileToGenerativePart } from './utils/imageUtils';
+import type { UploadedImage } from './types';
+
+const App: React.FC = () => {
+  const [childImage, setChildImage] = useState<UploadedImage | null>(null);
+  const [adultImage, setAdultImage] = useState<UploadedImage | null>(null);
+  const [generatedImage, setGeneratedImage] = useState<string | null>(null);
+  const [isLoading, setIsLoading] = useState<boolean>(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const handleImageUpload = async (file: File, type: 'child' | 'adult') => {
+    try {
+      const { mimeType, data, previewUrl } = await fileToGenerativePart(file);
+      const imageData: UploadedImage = { mimeType, data, previewUrl };
+      if (type === 'child') {
+        setChildImage(imageData);
+      } else {
+        setAdultImage(imageData);
+      }
+    } catch (err) {
+      setError('Failed to process image. Please try another file.');
+      console.error(err);
+    }
+  };
+
+  const handleGenerate = async () => {
+    if (!childImage || !adultImage) {
+      setError('Please upload both a child and an adult photo.');
+      return;
+    }
+
+    setIsLoading(true);
+    setError(null);
+    setGeneratedImage(null);
+
+    try {
+      const resultBase64 = await generateHuggingImage(
+        { mimeType: childImage.mimeType, data: childImage.data },
+        { mimeType: adultImage.mimeType, data: adultImage.data }
+      );
+      setGeneratedImage(`data:image/png;base64,${resultBase64}`);
+    } catch (err) {
+      const errorMessage = err instanceof Error ? err.message : 'An unknown error occurred.';
+      setError(`Image generation failed: ${errorMessage}`);
+      console.error(err);
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  return (
+    <div className="min-h-screen bg-slate-900 text-slate-100 font-sans flex flex-col items-center p-4 sm:p-8">
+      <div className="w-full max-w-5xl mx-auto">
+        <Header />
+        <main className="mt-8 bg-slate-800/50 backdrop-blur-sm p-6 sm:p-10 rounded-2xl shadow-2xl border border-slate-700">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
+            <ImageUploader
+              id="child-photo"
+              label="1. Upload Childhood Photo"
+              onImageUpload={(file) => handleImageUpload(file, 'child')}
+              previewUrl={childImage?.previewUrl}
+            />
+            <ImageUploader
+              id="adult-photo"
+              label="2. Upload Recent Photo"
+              onImageUpload={(file) => handleImageUpload(file, 'adult')}
+              previewUrl={adultImage?.previewUrl}
+            />
+          </div>
+          <div className="mt-8 text-center">
+            <Button
+              onClick={handleGenerate}
+              disabled={!childImage || !adultImage || isLoading}
+            >
+              {isLoading ? 'Generating Your Moment...' : 'Generate Image'}
+            </Button>
+          </div>
+
+          <div className="mt-8">
+            <ResultDisplay
+              isLoading={isLoading}
+              error={error}
+              generatedImageUrl={generatedImage}
+            />
+          </div>
+        </main>
+      </div>
+       <footer className="w-full max-w-5xl mx-auto text-center py-6 mt-8 text-slate-500 text-sm">
+        <p>Powered by Gemini. Create your own timeless moment.</p>
+      </footer>
+    </div>
+  );
+};
+
+export default App;
